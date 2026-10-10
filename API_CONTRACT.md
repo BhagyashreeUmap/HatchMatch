@@ -81,7 +81,8 @@ Planned report fields include `id`, `idea_text`, `idea_card`, `matches`, `compar
 
 Retrieves a saved report from Firestore. Returns `404` if the report does not exist.
 
-Report creation and retrieval have not yet been tested together.
+Report retrieval has been tested using mocked Firestore data.
+End-to-end report creation and retrieval are not yet implemented or tested.
 
 ## Team integration notes
 
