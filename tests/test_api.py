@@ -45,6 +45,8 @@ def test_create_problem_saves_to_database(mock_collection):
 
     assert data["id"]
     assert data["shared"] is False
+    assert data["created_at"]
+    assert "T" in data["created_at"]
     assert data["card"]["pain"] == (
         "Streetlights in my area stop working frequently"
     )

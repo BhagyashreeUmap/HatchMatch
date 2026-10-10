@@ -34,3 +34,4 @@ class ProblemResponse(BaseModel):
     card: ProblemCard
     existing_solutions: list[ExistingSolution]
     shared: bool = False
+    created_at: str

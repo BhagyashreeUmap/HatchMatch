@@ -27,6 +27,7 @@ Response fields:
 - `card`: `title`, `who`, `pain`, `frequency`, `workaround`, `category`
 - `existing_solutions`: list of solutions with `name`, `summary`, `link`
 - `shared`: boolean
+- `created_at`: UTC timestamp in ISO 8601 format
 
 Note: The current implementation uses placeholder card values and does not yet perform AI structuring or solution discovery.
 

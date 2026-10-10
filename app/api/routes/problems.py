@@ -3,6 +3,8 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
 
+from datetime import datetime, timezone
+
 from app.models.problem import (
     ProblemRequest,
     ProblemResponse,
@@ -21,6 +23,7 @@ problems_collection = db.collection("problems")
 @router.post("", response_model=ProblemResponse)
 def create_problem(request: ProblemRequest):
     problem_id = str(uuid4())
+    created_at = datetime.now(timezone.utc).isoformat()
 
     card = ProblemCard(
         title="Example problem",
@@ -32,11 +35,12 @@ def create_problem(request: ProblemRequest):
     )
 
     response = ProblemResponse(
-        id=problem_id,
-        card=card,
-        existing_solutions=[],
-        shared=False,
-    )
+    id=problem_id,
+    card=card,
+    existing_solutions=[],
+    shared=False,
+    created_at=created_at,
+)
 
     problems_collection.document(problem_id).set(
         response.model_dump()
