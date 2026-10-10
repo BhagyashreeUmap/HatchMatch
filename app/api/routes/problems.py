@@ -1,47 +1,78 @@
 
 from uuid import uuid4
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
-from app.models.problem import ProblemRequest, ProblemResponse, ProblemCard
+from app.models.problem import (
+    ProblemRequest,
+    ProblemResponse,
+    ProblemCard,
+)
+from app.services.firestore import db
 
 router = APIRouter(
     prefix="/api/v1/problems",
     tags=["Problems"],
 )
 
+problems_collection = db.collection("problems")
+
 
 @router.post("", response_model=ProblemResponse)
 def create_problem(request: ProblemRequest):
-    return ProblemResponse(
-        id=str(uuid4()),
-        card=ProblemCard(
-            title="Example problem",
-            who="People experiencing this issue",
-            pain=request.raw_text,
-            frequency="Not yet assessed",
-            workaround="Not yet assessed",
-            category="Uncategorized",
-        ),
+    problem_id = str(uuid4())
+
+    card = ProblemCard(
+        title="Example problem",
+        who="People experiencing this issue",
+        pain=request.raw_text,
+        frequency="Not yet assessed",
+        workaround="Not yet assessed",
+        category="Uncategorized",
+    )
+
+    response = ProblemResponse(
+        id=problem_id,
+        card=card,
         existing_solutions=[],
         shared=False,
     )
 
+    problems_collection.document(problem_id).set(
+        response.model_dump()
+    )
+
+    return response
+
 
 @router.post("/{problem_id}/share")
 def share_problem(problem_id: str):
+    document = problems_collection.document(problem_id)
+    snapshot = document.get()
+
+    if not snapshot.exists:
+        raise HTTPException(
+            status_code=404,
+            detail="Problem not found",
+        )
+
+    document.update({"shared": True})
+
     return {
         "id": problem_id,
         "shared": True,
-        "message": "Share endpoint is working; persistence will be added with Firestore.",
+        "message": "Problem shared successfully",
     }
 
 
 @router.get("")
 def list_shared_problems():
-    return {
-        "problems": [],
-        "message": "Shared problems will appear here once Firestore is connected.",
-    }
+    snapshots = (
+        problems_collection
+        .where("shared", "==", True)
+        .stream()
+    )
 
+    problems = [snapshot.to_dict() for snapshot in snapshots]
 
+    return {"problems": problems}
