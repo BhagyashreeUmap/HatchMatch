@@ -1,8 +1,10 @@
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, status 
 
 from app.models.report import IdeaReport
 from app.services.firestore import db
+
+from app.models.report import IdeaReport
 
 router = APIRouter(
     prefix="/api/v1/reports",
@@ -33,3 +35,18 @@ def get_report(report_id: str):
             status_code=500,
             detail="Unable to retrieve report right now",
         )
+
+    
+@router.post("", response_model=IdeaReport, status_code=status.HTTP_201_CREATED)
+def save_report(report: IdeaReport):
+    try:
+        report_data = report.model_dump()
+        reports_collection.document(report.id).set(report_data)
+        return report
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to save report right now",
+        )
+

@@ -182,3 +182,64 @@ def test_get_report_database_error(mock_collection):
     response = client.get("/api/v1/reports/report-123")
 
     assert response.status_code == 500
+
+    
+@patch("app.api.routes.reports.reports_collection")
+def test_save_report_to_database(mock_collection):
+    mock_document = MagicMock()
+    mock_collection.document.return_value = mock_document
+
+    report_data = {
+        "id": "report-save-123",
+        "idea_text": "A platform to evaluate student project ideas",
+        "idea_card": {
+            "title": "Student Idea Evaluator",
+            "main_features": [
+                "Idea analysis",
+                "Solution discovery",
+            ],
+            "keywords": ["students", "innovation"],
+        },
+        "matches": [],
+        "compare_table": [],
+        "uniqueness_score": 75,
+        "score_breakdown": {
+            "closest_match_deduction": 10.0,
+            "crowd_deduction": 5.0,
+            "feature_overlap_deduction": 10.0,
+        },
+        "created_at": "2026-10-11T00:00:00Z",
+    }
+
+    response = client.post(
+        "/api/v1/reports",
+        json=report_data,
+    )
+
+    assert response.status_code == 201
+    assert response.json()["id"] == "report-save-123"
+
+    mock_collection.document.assert_called_once_with(
+        "report-save-123"
+    )
+    mock_document.set.assert_called_once_with(report_data)
+    
+@patch("app.api.routes.problems.problems_collection")
+def test_create_problem_database_error(mock_collection):
+    mock_collection.document.side_effect = Exception(
+        "Database unavailable"
+    )
+
+    response = client.post(
+        "/api/v1/problems",
+        json={
+            "raw_text": "Streetlights in my area stop working frequently",
+            "language": "English",
+        },
+    )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == (
+        "Unable to save problem right now"
+    )
+

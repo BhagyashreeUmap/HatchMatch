@@ -20,6 +20,7 @@ router = APIRouter(
 problems_collection = db.collection("problems")
 
 
+
 @router.post("", response_model=ProblemResponse)
 def create_problem(request: ProblemRequest):
     problem_id = str(uuid4())
@@ -35,18 +36,25 @@ def create_problem(request: ProblemRequest):
     )
 
     response = ProblemResponse(
-    id=problem_id,
-    card=card,
-    existing_solutions=[],
-    shared=False,
-    created_at=created_at,
-)
-
-    problems_collection.document(problem_id).set(
-        response.model_dump()
+        id=problem_id,
+        card=card,
+        existing_solutions=[],
+        shared=False,
+        created_at=created_at,
     )
 
+    try:
+        problems_collection.document(problem_id).set(
+            response.model_dump()
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to save problem right now",
+        )
+
     return response
+
 
 
 @router.post("/{problem_id}/share")
