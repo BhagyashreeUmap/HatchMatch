@@ -76,14 +76,35 @@ Current status: The route is registered, but returns `501 Not Implemented` until
 
 Planned report fields include `id`, `idea_text`, `idea_card`, `matches`, `compare_table`, `uniqueness_score`, `score_breakdown`, and `created_at`.
 
-## 6. Retrieve a Report
+## 6. Save and Retrieve a Report
+
+**POST** `/api/v1/reports`
+
+Saves a complete `IdeaReport` to Firestore using the report's `id`.
+
+The request body must contain all fields defined by the `IdeaReport` model:
+- `id`
+- `idea_text`
+- `idea_card`
+- `matches`
+- `compare_table`
+- `uniqueness_score`
+- `score_breakdown`
+- `created_at`
+
+Returns the saved report with HTTP `201 Created`. Returns `500` if saving fails.
 
 **GET** `/api/v1/reports/{report_id}`
 
-Retrieves a saved report from Firestore. Returns `404` if the report does not exist.
+Retrieves a saved report from Firestore.
 
-Report retrieval has been tested using mocked Firestore data.
-End-to-end report creation and retrieval are not yet implemented or tested.
+- Returns `200 OK` when the report exists.
+- Returns `404 Not Found` when the report does not exist.
+- Returns `500 Internal Server Error` if retrieval fails.
+
+Both endpoints have automated tests using mocked Firestore data.
+
+**Limitation:** The report-saving endpoint stores a supplied report. It does not generate the report, perform AI analysis, or discover existing solutions. Those integrations remain pending.
 
 ## Team integration notes
 
