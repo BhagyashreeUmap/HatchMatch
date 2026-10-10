@@ -175,3 +175,10 @@ def test_get_existing_report(mock_collection):
     assert data["uniqueness_score"] == 75
     assert data["idea_card"]["title"] == "Student Idea Evaluator"
 
+@patch("app.api.routes.reports.reports_collection")
+def test_get_report_database_error(mock_collection):
+    mock_collection.document.side_effect = Exception("Database unavailable")
+
+    response = client.get("/api/v1/reports/report-123")
+
+    assert response.status_code == 500
