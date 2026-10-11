@@ -1,7 +1,20 @@
 
+from datetime import datetime, timezone
+from uuid import uuid4
+
 from fastapi import APIRouter, HTTPException
 
-from app.models.report import IdeaCheckRequest
+from app.models.report import (
+    IdeaCheckRequest,
+    IdeaCard as ReportIdeaCard,
+    Match,
+    ScoreBreakdown,
+    IdeaReport,
+)
+from app.ai.understand_idea import understand_idea
+from app.services.search_service import search_existing_solutions
+from app.ai.compare_and_rate import compare_and_rate
+from app.services.scoring_service import calculate_uniqueness_score
 
 router = APIRouter(
     prefix="/api/v1/ideas",
@@ -9,12 +22,90 @@ router = APIRouter(
 )
 
 
-@router.post("/check")
+@router.post("/check", response_model=IdeaReport)
 def check_idea(request: IdeaCheckRequest):
-    raise HTTPException(
-        status_code=501,
-        detail=(
-            "Idea checking is not connected yet. "
-            "AI structuring and search integration are pending."
-        ),
-    )
+    try:
+        # 1. Understand and structure the submitted idea.
+        idea = understand_idea(request.idea_text)
+
+        if not idea.safe:
+            raise HTTPException(
+                status_code=400,
+                detail="This idea could not be processed safely.",
+            )
+
+        # 2. Search for existing products, papers, and patents.
+        raw_matches = search_existing_solutions(request.idea_text)
+
+        # 3. Compare search results with the idea's features.
+        comparison = compare_and_rate(idea, raw_matches)
+
+        # 4. Calculate the uniqueness score in Python.
+        score_result = calculate_uniqueness_score(
+            [match.model_dump() for match in comparison.matches],
+            [feature.model_dump() for feature in comparison.features],
+        )
+
+        # 5. Map the AI idea card to the API report schema.
+        report_card = ReportIdeaCard(
+            title=idea.title,
+            main_features=idea.features,
+            keywords=idea.keywords,
+        )
+
+        report_matches = [
+            Match(
+                type=match.type,
+                title=match.title,
+                link=match.link,
+                text=(
+                    f"Similarities: {match.same}\n"
+                    f"Differences: {match.different}"
+                ),
+                similarity=match.similarity,
+            )
+            for match in comparison.matches
+        ]
+
+        compare_table = [
+            {
+                "feature": feature.feature,
+                "found": feature.found,
+                "found_in": feature.found_in,
+            }
+            for feature in comparison.features
+        ]
+
+        breakdown = ScoreBreakdown(
+            closest_match_deduction=score_result[
+                "score_breakdown"
+            ]["closest_match_deduction"],
+            crowd_deduction=score_result[
+                "score_breakdown"
+            ]["crowd_deduction"],
+            feature_overlap_deduction=score_result[
+                "score_breakdown"
+            ]["feature_overlap_deduction"],
+        )
+
+        return IdeaReport(
+            id=str(uuid4()),
+            idea_text=request.idea_text,
+            idea_card=report_card,
+            matches=report_matches,
+            compare_table=compare_table,
+            uniqueness_score=score_result["uniqueness_score"],
+            score_breakdown=breakdown,
+            created_at=datetime.now(timezone.utc).isoformat(),
+        )
+
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=(
+                "Idea analysis could not be completed. "
+                "Check the server logs and API quota."
+            ),
+        ) from exc
