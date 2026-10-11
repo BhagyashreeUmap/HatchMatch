@@ -12,8 +12,7 @@ from app.models.problem import ProblemCard
 load_dotenv()
 
 PROMPT_PATH = Path(__file__).parent / "prompts" / "structure_problem_v1.txt"
-MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-
+MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
 
 class StructuredProblem(BaseModel):
     language: str
