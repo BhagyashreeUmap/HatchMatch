@@ -32,6 +32,7 @@ class ExistingSolution(BaseModel):
 class ProblemResponse(BaseModel):
     id: str
     card: ProblemCard
+    card_en: ProblemCard | None = None
     existing_solutions: list[ExistingSolution]
     shared: bool = False
     created_at: str
