@@ -1,15 +1,18 @@
+from typing import Any, Dict, List
+from google.genai import types
 
 from app.ai.structure_problem import MODEL, _client
 from app.ai.utils import call_with_retry
-from google.genai import types
-
+from app.config import USE_GROUNDING
+from search.papers import fetch_papers
+from search.patents import fetch_patents
+from search.products import fetch_products
 
 MAX_RESULTS_PER_CATEGORY = 5
 
 
-def _search_category(idea_text: str, category: str) -> list[dict]:
-    """Search the web for existing work in one category."""
-
+def _search_category_grounded(idea_text: str, category: str) -> List[Dict[str, Any]]:
+    """Search the web for existing work in one category using Google Search Grounding."""
     prompts = {
         "product": (
             "Find existing products, apps, websites, and commercial tools "
@@ -68,14 +71,11 @@ Prefer distinct sources and include source-specific information.
     if not metadata or not metadata.grounding_chunks:
         return []
 
-    # Associate grounded response passages with their source URLs.
     snippets_by_index = {}
-
     for support in metadata.grounding_supports or []:
         segment = support.segment
         if not segment or not segment.text:
             continue
-
         for index in support.grounding_chunk_indices or []:
             snippets_by_index.setdefault(index, []).append(segment.text)
 
@@ -102,8 +102,6 @@ Prefer distinct sources and include source-specific information.
             "title": title,
             "link": url,
             "text": source_text[:1500],
-            # Similarity must be calculated separately.
-            # Do not treat search ranking as similarity.
             "similarity": 0,
         })
 
@@ -113,15 +111,85 @@ Prefer distinct sources and include source-specific information.
     return results
 
 
-def search_existing_solutions(idea_text: str) -> list[dict]:
-    """Search for existing products, papers, and patents."""
+def _search_fallback_sources(idea_text: str) -> List[Dict[str, Any]]:
+    """
+    Zero-quota fallback search:
+    - Products: Ungrounded Gemini suggestion with verified Google Search links.
+    - Papers: OpenAlex academic API.
+    - Patents: BigQuery sandbox with Google Patents search links.
+    """
+    results: List[Dict[str, Any]] = []
 
+    # 1. Commercial products
+    try:
+        prod_res = fetch_products(idea_text, limit=3)
+        for p in prod_res.items:
+            results.append({
+                "type": "product",
+                "title": p.get("name", "Commercial Tool"),
+                "link": p.get("link", ""),
+                "text": f"AI-suggested product: {p.get('summary', '')}",
+                "similarity": 0,
+            })
+    except Exception:
+        pass
+
+    # 2. Research papers
+    try:
+        paper_res = fetch_papers(idea_text, limit=2)
+        for item in paper_res.items:
+            title = item.get("title", "Research Paper")
+            authors = item.get("authors", "Researchers")
+            year = item.get("year", "")
+            doi = item.get("doi", "")
+            results.append({
+                "type": "research_paper",
+                "title": title,
+                "link": item.get("url", ""),
+                "text": f"Academic research paper ({year}) by {authors}. DOI: {doi}",
+                "similarity": 0,
+            })
+    except Exception:
+        pass
+
+    # 3. Patents
+    try:
+        patent_res = fetch_patents(idea_text, limit=2)
+        for item in patent_res.items:
+            results.append({
+                "type": "patent",
+                "title": item.get("title", "Patent Publication"),
+                "link": item.get("link", ""),
+                "text": item.get("abstract", "") or f"Patent publication {item.get('number', '')}",
+                "similarity": 0,
+            })
+    except Exception:
+        pass
+
+    return results
+
+
+def search_existing_solutions(idea_text: str) -> List[Dict[str, Any]]:
+    """
+    Searches for existing products, papers, and patents.
+    Respects USE_GROUNDING flag:
+    - If USE_GROUNDING is True: tries grounded search, falling back to offline search on error.
+    - If USE_GROUNDING is False: uses zero-quota fallback search directly.
+    """
     if not idea_text or not idea_text.strip():
         raise ValueError("idea_text cannot be empty")
 
-    results = []
+    query = idea_text.strip()
 
-    for category in ("product", "research_paper", "patent"):
-        results.extend(_search_category(idea_text.strip(), category))
+    if USE_GROUNDING:
+        try:
+            results = []
+            for category in ("product", "research_paper", "patent"):
+                results.extend(_search_category_grounded(query, category))
+            if results:
+                return results
+        except Exception:
+            # Fall back to zero-quota search on quota/API error
+            pass
 
-    return results
+    return _search_fallback_sources(query)

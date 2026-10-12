@@ -40,7 +40,7 @@ def get_report(report_id: str):
 @router.post("", response_model=IdeaReport, status_code=status.HTTP_201_CREATED)
 def save_report(report: IdeaReport):
     try:
-        report_data = report.model_dump()
+        report_data = report.model_dump(exclude_unset=True)
         reports_collection.document(report.id).set(report_data)
         return report
 

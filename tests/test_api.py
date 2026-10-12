@@ -25,10 +25,28 @@ def test_create_problem_rejects_short_text():
     assert response.status_code == 422
 
 
+@patch("app.api.routes.problems.find_solutions", return_value={"solutions": [], "note": ""})
+@patch("app.api.routes.problems.structure_problem")
 @patch("app.api.routes.problems.problems_collection")
-def test_create_problem_saves_to_database(mock_collection):
+def test_create_problem_saves_to_database(mock_collection, mock_structure, mock_find):
+    from app.models.problem import ProblemCard
     mock_document = MagicMock()
     mock_collection.document.return_value = mock_document
+
+    mock_card = ProblemCard(
+        title="Example problem",
+        who="People experiencing this issue",
+        pain="Streetlights in my area stop working frequently",
+        frequency="Not yet assessed",
+        workaround="Not yet assessed",
+        category="Uncategorized",
+    )
+    mock_structure.return_value = MagicMock(
+        status="ok",
+        safe=True,
+        card=mock_card,
+        card_en=mock_card,
+    )
 
     response = client.post(
         "/api/v1/problems",
@@ -115,7 +133,14 @@ def test_list_shared_problems(mock_collection):
     )
 
 
-def test_get_missing_report_returns_404():
+@patch("app.api.routes.reports.reports_collection")
+def test_get_missing_report_returns_404(mock_collection):
+    mock_doc = MagicMock()
+    mock_snap = MagicMock()
+    mock_snap.exists = False
+    mock_collection.document.return_value = mock_doc
+    mock_doc.get.return_value = mock_snap
+
     response = client.get(
         "/api/v1/reports/nonexistent-report-id"
     )
@@ -213,10 +238,27 @@ def test_save_report_to_database(mock_collection):
     )
     mock_document.set.assert_called_once_with(report_data)
     
+@patch("app.api.routes.problems.find_solutions", return_value={"solutions": [], "note": ""})
+@patch("app.api.routes.problems.structure_problem")
 @patch("app.api.routes.problems.problems_collection")
-def test_create_problem_database_error(mock_collection):
+def test_create_problem_database_error(mock_collection, mock_structure, mock_find):
+    from app.models.problem import ProblemCard
     mock_collection.document.side_effect = Exception(
         "Database unavailable"
+    )
+    mock_card = ProblemCard(
+        title="Example problem",
+        who="People experiencing this issue",
+        pain="Streetlights in my area stop working frequently",
+        frequency="Not yet assessed",
+        workaround="Not yet assessed",
+        category="Uncategorized",
+    )
+    mock_structure.return_value = MagicMock(
+        status="ok",
+        safe=True,
+        card=mock_card,
+        card_en=mock_card,
     )
 
     response = client.post(

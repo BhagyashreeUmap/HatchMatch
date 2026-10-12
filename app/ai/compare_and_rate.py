@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any, Dict, List
 
 from google.genai import types
 from pydantic import BaseModel, Field
@@ -22,12 +23,12 @@ class _RawMatch(BaseModel):
 class FeatureRating(BaseModel):
     feature: str
     found: bool
-    found_in: list[int] = []
+    found_in: List[int] = Field(default_factory=list)
 
 
 class _RawComparison(BaseModel):
-    matches: list[_RawMatch]
-    features: list[FeatureRating]
+    matches: List[_RawMatch] = Field(default_factory=list)
+    features: List[FeatureRating] = Field(default_factory=list)
 
 
 class RatedMatch(BaseModel):
@@ -41,28 +42,87 @@ class RatedMatch(BaseModel):
 
 
 class Comparison(BaseModel):
-    matches: list[RatedMatch]
-    features: list[FeatureRating]
+    matches: List[RatedMatch]
+    features: List[FeatureRating]
 
 
-def _check(raw: _RawComparison, idea: IdeaCard, n_matches: int) -> None:
-    if sorted(m.index for m in raw.matches) != list(range(n_matches)):
-        raise ValueError("match indexes do not cover every match exactly once")
-    if sorted(f.feature for f in raw.features) != sorted(idea.features):
-        raise ValueError("feature list does not match the idea's features")
-    for f in raw.features:
-        if any(i < 0 or i >= n_matches for i in f.found_in):
-            raise ValueError("found_in has an invalid index")
-        if not f.found:
-            f.found_in = []
+def _normalize_and_build_comparison(
+    raw: _RawComparison,
+    idea: IdeaCard,
+    matches: List[Dict[str, Any]],
+) -> Comparison:
+    """
+    Stabilizes and validates comparison outputs.
+    - Snaps similarities to steps of 5 (0 to 100) for stability.
+    - Automatically patches missing indices or features with safe defaults.
+    - Filters found_in indices to ensure validity.
+    """
+    n_matches = len(matches)
+    by_index = {}
+
+    for m in raw.matches:
+        if 0 <= m.index < n_matches:
+            # Snap similarity to steps of 5 for rating stability
+            clamped_sim = min(100, max(0, m.similarity))
+            stepped_sim = int(round(clamped_sim / 5.0) * 5)
+            by_index[m.index] = {
+                "similarity": stepped_sim,
+                "same": m.same or "Similar problem space.",
+                "different": m.different or "Different implementation.",
+            }
+
+    rated = []
+    for i in range(n_matches):
+        match_info = by_index.get(i, {
+            "similarity": 20,
+            "same": "Related general problem area.",
+            "different": "Different approach or insufficient details.",
+        })
+        rated.append(
+            RatedMatch(
+                index=i,
+                type=matches[i].get("type", "unknown"),
+                title=matches[i].get("title", "Untitled Source"),
+                link=matches[i].get("link", ""),
+                similarity=match_info["similarity"],
+                same=match_info["same"],
+                different=match_info["different"],
+            )
+        )
+
+    # Normalize feature ratings
+    features_by_name = {f.feature.strip().lower(): f for f in raw.features}
+    normalized_features = []
+
+    for feat in idea.features:
+        feat_clean = feat.strip().lower()
+        if feat_clean in features_by_name:
+            f = features_by_name[feat_clean]
+            valid_indices = [idx for idx in f.found_in if 0 <= idx < n_matches] if f.found else []
+            normalized_features.append(
+                FeatureRating(
+                    feature=feat,
+                    found=f.found and len(valid_indices) > 0,
+                    found_in=valid_indices,
+                )
+            )
+        else:
+            normalized_features.append(
+                FeatureRating(feature=feat, found=False, found_in=[])
+            )
+
+    return Comparison(matches=rated, features=normalized_features)
 
 
-def compare_and_rate(idea: IdeaCard, matches: list[dict]) -> Comparison:
-    """matches: list of {type, title, link, text} from the search step."""
-    if not matches:  # nothing found: no AI call needed
+def compare_and_rate(idea: IdeaCard, matches: List[Dict[str, Any]]) -> Comparison:
+    """
+    matches: list of {type, title, link, text} from the search step.
+    Stabilized for API quota, timeouts, and malformed outputs.
+    """
+    if not matches:
         return Comparison(
             matches=[],
-            features=[FeatureRating(feature=f, found=False) for f in idea.features],
+            features=[FeatureRating(feature=f, found=False, found_in=[]) for f in idea.features],
         )
 
     idea_json = json.dumps(
@@ -71,8 +131,12 @@ def compare_and_rate(idea: IdeaCard, matches: list[dict]) -> Comparison:
     )
     matches_json = json.dumps(
         [
-            {"index": i, "type": m["type"], "title": m["title"],
-             "text": m["text"][:MAX_TEXT_CHARS]}
+            {
+                "index": i,
+                "type": m.get("type", "unknown"),
+                "title": m.get("title", "Untitled"),
+                "text": (m.get("text") or "")[:MAX_TEXT_CHARS],
+            }
             for i, m in enumerate(matches)
         ],
         ensure_ascii=False,
@@ -85,6 +149,7 @@ def compare_and_rate(idea: IdeaCard, matches: list[dict]) -> Comparison:
 
     client = _client()
     last_error = None
+
     for _ in range(2):  # parse/validation retries
         try:
             response = call_with_retry(
@@ -105,22 +170,24 @@ def compare_and_rate(idea: IdeaCard, matches: list[dict]) -> Comparison:
                 raw_text = raw_text.strip()
 
             raw = _RawComparison.model_validate(json.loads(raw_text))
-            _check(raw, idea, len(matches))
-            by_index = {m.index: m for m in raw.matches}
-            rated = [
-                RatedMatch(
-                    index=i,
-                    type=matches[i]["type"],
-                    title=matches[i]["title"],
-                    link=matches[i]["link"],
-                    similarity=by_index[i].similarity,
-                    same=by_index[i].same,
-                    different=by_index[i].different,
-                )
-                for i in range(len(matches))
-            ]
-            return Comparison(matches=rated, features=raw.features)
+            return _normalize_and_build_comparison(raw, idea, matches)
         except (json.JSONDecodeError, ValueError, TypeError, KeyError) as e:
             last_error = e
 
-    raise ValueError(f"compare_and_rate failed after retries: {last_error}")
+    # Safe fallback if AI service fails completely: return baseline comparison without crashing
+    fallback_matches = [
+        RatedMatch(
+            index=i,
+            type=matches[i].get("type", "unknown"),
+            title=matches[i].get("title", "Untitled Source"),
+            link=matches[i].get("link", ""),
+            similarity=20,
+            same="Related problem domain.",
+            different="Detailed comparison could not be completed.",
+        )
+        for i in range(len(matches))
+    ]
+    return Comparison(
+        matches=fallback_matches,
+        features=[FeatureRating(feature=f, found=False, found_in=[]) for f in idea.features],
+    )

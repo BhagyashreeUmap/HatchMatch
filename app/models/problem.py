@@ -1,4 +1,3 @@
-
 from pydantic import BaseModel, Field
 
 
@@ -36,3 +35,5 @@ class ProblemResponse(BaseModel):
     existing_solutions: list[ExistingSolution]
     shared: bool = False
     created_at: str
+    partial: bool = False
+    errors: list[str] = Field(default_factory=list)
