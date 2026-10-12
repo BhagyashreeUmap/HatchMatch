@@ -1,5 +1,6 @@
 
 from app.ai.structure_problem import MODEL, _client
+from app.ai.utils import call_with_retry
 from google.genai import types
 
 
@@ -44,17 +45,19 @@ Prefer distinct sources and include source-specific information.
 
     client = _client()
 
-    response = client.models.generate_content(
-        model=MODEL,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            temperature=0.1,
-            tools=[
-                types.Tool(
-                    google_search=types.GoogleSearch()
-                )
-            ],
-        ),
+    response = call_with_retry(
+        lambda: client.models.generate_content(
+            model=MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                temperature=0.1,
+                tools=[
+                    types.Tool(
+                        google_search=types.GoogleSearch()
+                    )
+                ],
+            ),
+        )
     )
 
     candidates = response.candidates or []
