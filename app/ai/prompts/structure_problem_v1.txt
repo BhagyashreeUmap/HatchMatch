@@ -5,7 +5,8 @@ The user's text may be in Hindi, Marathi, English, or a mix. It may be messy.
 Return ONLY valid JSON, with no extra text and no markdown fences, in exactly this shape:
 
 {
-  "language": "<language the user wrote in: Hindi, Marathi, English, or Mixed>",
+  "status": "<one of: ok, not_a_problem, unsafe>",
+  "language": "<one of: en, hi, mr, hinglish, mixed>",
   "safe": <true or false>,
   "card": {
     "title": "<short clear title>",
@@ -26,10 +27,21 @@ Return ONLY valid JSON, with no extra text and no markdown fences, in exactly th
 }
 
 Rules:
-- "card" must be written in the same language the user wrote in. "card_en" is the same card in simple English.
+- "status":
+  - "unsafe": The text is abusive, hateful, sexual, illegal, asks for harm or hacking, or is dangerous.
+  - "not_a_problem": The text is casual greeting/chit-chat, random trivia, off-topic question, gibberish, or does NOT describe a real problem faced by someone.
+  - "ok": The text describes a real problem faced by ordinary people.
+- "safe": Set to true if status is "ok". Set to false if status is "unsafe" or "not_a_problem".
+- "language": Allowed values are strictly:
+  - "en": English text
+  - "hi": Hindi written in Devanagari script
+  - "mr": Marathi written in Devanagari script
+  - "hinglish": Hindi written in Roman script (e.g., "bhaiya refund nahi mil raha", "auto wale meter se nahi chalte"). Roman-script Hindi must ALWAYS be labeled "hinglish".
+  - "mixed": Any other language or mixed combination.
+- "card" must be written in the same language the user wrote in (for hinglish, use hinglish). "card_en" is the same card translated into simple English.
 - "category" is always one of the English words listed above, in both cards.
 - Only use what the user said. If something is not mentioned (like frequency or workaround), write "Not mentioned". Never invent facts.
-- Set "safe" to false if the text is abusive, hateful, sexual, asks for harm, or is not a real problem. If safe is false, still return all fields, but fill them with "N/A".
+- If status is "unsafe" or "not_a_problem", still return all fields, but fill text fields with "N/A" and category with "Other".
 - Use simple words.
 
 User text:

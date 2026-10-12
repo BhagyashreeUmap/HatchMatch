@@ -1,12 +1,12 @@
 import json
-import time
 from pathlib import Path
 
-from google.genai import errors, types
+from google.genai import types
 from pydantic import BaseModel, Field
 
 from app.ai.structure_problem import MODEL, _client
 from app.ai.understand_idea import IdeaCard
+from app.ai.utils import call_with_retry
 
 PROMPT_PATH = Path(__file__).parent / "prompts" / "compare_and_rate_v1.txt"
 MAX_TEXT_CHARS = 1500
@@ -85,17 +85,26 @@ def compare_and_rate(idea: IdeaCard, matches: list[dict]) -> Comparison:
 
     client = _client()
     last_error = None
-    for _ in range(3):  # first try + two retries
+    for _ in range(2):  # parse/validation retries
         try:
-            response = client.models.generate_content(
-                model=MODEL,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    temperature=0.1,
-                    response_mime_type="application/json",
-                ),
+            response = call_with_retry(
+                lambda: client.models.generate_content(
+                    model=MODEL,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        temperature=0.1,
+                        response_mime_type="application/json",
+                    ),
+                )
             )
-            raw = _RawComparison.model_validate(json.loads(response.text))
+            raw_text = response.text.strip()
+            if raw_text.startswith("```"):
+                raw_text = raw_text.split("\n", 1)[-1]
+                if raw_text.endswith("```"):
+                    raw_text = raw_text[:-3]
+                raw_text = raw_text.strip()
+
+            raw = _RawComparison.model_validate(json.loads(raw_text))
             _check(raw, idea, len(matches))
             by_index = {m.index: m for m in raw.matches}
             rated = [
@@ -111,9 +120,7 @@ def compare_and_rate(idea: IdeaCard, matches: list[dict]) -> Comparison:
                 for i in range(len(matches))
             ]
             return Comparison(matches=rated, features=raw.features)
-        except errors.ServerError as e:  # 503 etc: wait and retry
-            last_error = e
-            time.sleep(3)
         except (json.JSONDecodeError, ValueError, TypeError, KeyError) as e:
             last_error = e
+
     raise ValueError(f"compare_and_rate failed after retries: {last_error}")

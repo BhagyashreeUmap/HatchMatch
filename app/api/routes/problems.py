@@ -1,14 +1,13 @@
-
+from datetime import datetime, timezone
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
 
-from datetime import datetime, timezone
-
+from app.ai.structure_problem import structure_problem
 from app.models.problem import (
+    ProblemCard,
     ProblemRequest,
     ProblemResponse,
-    ProblemCard,
 )
 from app.services.firestore import db
 
@@ -20,24 +19,28 @@ router = APIRouter(
 problems_collection = db.collection("problems")
 
 
-
 @router.post("", response_model=ProblemResponse)
 def create_problem(request: ProblemRequest):
+    structured = structure_problem(request.raw_text)
+
+    if structured.status == "unsafe":
+        raise HTTPException(
+            status_code=400,
+            detail="This content could not be processed safely.",
+        )
+    if structured.status == "not_a_problem":
+        raise HTTPException(
+            status_code=422,
+            detail="Please describe a real problem you face.",
+        )
+
     problem_id = str(uuid4())
     created_at = datetime.now(timezone.utc).isoformat()
 
-    card = ProblemCard(
-        title="Example problem",
-        who="People experiencing this issue",
-        pain=request.raw_text,
-        frequency="Not yet assessed",
-        workaround="Not yet assessed",
-        category="Uncategorized",
-    )
-
     response = ProblemResponse(
         id=problem_id,
-        card=card,
+        card=structured.card,
+        card_en=structured.card_en,
         existing_solutions=[],
         shared=False,
         created_at=created_at,
@@ -54,7 +57,6 @@ def create_problem(request: ProblemRequest):
         )
 
     return response
-
 
 
 @router.post("/{problem_id}/share")
