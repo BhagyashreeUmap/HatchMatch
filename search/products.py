@@ -1,5 +1,5 @@
 import json
-from os import getenv
+import os
 from typing import Dict, List, NamedTuple
 from urllib.parse import quote_plus
 from dotenv import load_dotenv
@@ -38,11 +38,11 @@ def fetch_products(query: str, limit: int = 3) -> ProductResult:
     if not query or not query.strip():
         return ProductResult([], "Query is empty.")
 
-    api_key = getenv("GROQ_API_KEY")
+    api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         return ProductResult([], "GROQ_API_KEY is not set in environment.")
 
-    model_name = getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+    model_name = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
     prompt = PROMPT_TEMPLATE.format(query=query.strip())
 
     try:
