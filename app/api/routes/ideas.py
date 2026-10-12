@@ -4,6 +4,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
 
+from app.api.routes.reports import reports_collection
 from app.models.report import (
     IdeaCheckRequest,
     IdeaCard as ReportIdeaCard,
@@ -40,13 +41,13 @@ def check_idea(request: IdeaCheckRequest):
         # 3. Compare search results with the idea's features.
         comparison = compare_and_rate(idea, raw_matches)
 
-        # 4. Calculate the uniqueness score in Python.
+        # 4. Calculate the uniqueness score.
         score_result = calculate_uniqueness_score(
             [match.model_dump() for match in comparison.matches],
             [feature.model_dump() for feature in comparison.features],
         )
 
-        # 5. Map the AI idea card to the API report schema.
+        # 5. Build the report.
         report_card = ReportIdeaCard(
             title=idea.title,
             main_features=idea.features,
@@ -88,7 +89,7 @@ def check_idea(request: IdeaCheckRequest):
             ]["feature_overlap_deduction"],
         )
 
-        return IdeaReport(
+        report = IdeaReport(
             id=str(uuid4()),
             idea_text=request.idea_text,
             idea_card=report_card,
@@ -98,6 +99,13 @@ def check_idea(request: IdeaCheckRequest):
             score_breakdown=breakdown,
             created_at=datetime.now(timezone.utc).isoformat(),
         )
+
+        # 6. Save the report to Firestore.
+        reports_collection.document(report.id).set(
+            report.model_dump(mode="json")
+        )
+
+        return report
 
     except HTTPException:
         raise

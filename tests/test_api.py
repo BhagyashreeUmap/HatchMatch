@@ -123,17 +123,6 @@ def test_get_missing_report_returns_404():
     assert response.status_code == 404
 
 
-def test_idea_check_reports_not_implemented():
-    response = client.post(
-        "/api/v1/ideas/check",
-        json={
-            "idea_text": (
-                "A platform to help students evaluate project ideas"
-            )
-        },
-    )
-
-    assert response.status_code == 501
 
     
 @patch("app.api.routes.reports.reports_collection")

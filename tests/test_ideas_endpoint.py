@@ -31,7 +31,10 @@ def mock_idea(safe=True):
     )()
 
 
+
 def test_idea_check_returns_valid_report():
+    mock_document = MagicMock()
+
     with (
         patch("app.api.routes.ideas.understand_idea", return_value=mock_idea()),
         patch("app.api.routes.ideas.search_existing_solutions", return_value=[]),
@@ -42,6 +45,10 @@ def test_idea_check_returns_valid_report():
                 (),
                 {"matches": [], "features": []},
             )(),
+        ),
+        patch(
+            "app.api.routes.ideas.reports_collection.document",
+            return_value=mock_document,
         ),
     ):
         response = client.post(
@@ -65,6 +72,12 @@ def test_idea_check_returns_valid_report():
     assert required_fields.issubset(data.keys())
     assert 0 <= data["uniqueness_score"] <= 100
     assert data["idea_card"]["title"] == "Student Project Evaluator"
+
+    mock_document.set.assert_called_once()
+    saved_report = mock_document.set.call_args.args[0]
+    assert saved_report["id"] == data["id"]
+    assert saved_report["idea_text"] == IDEA_TEXT
+
 
 
 def test_idea_check_rejects_unsafe_idea():
