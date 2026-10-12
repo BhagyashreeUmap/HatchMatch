@@ -1,13 +1,14 @@
 import json
-import os
+from os import getenv
 from typing import Dict, List, NamedTuple
 from urllib.parse import quote_plus
+from dotenv import load_dotenv
 
-from google import genai
-from google.genai import types
+from groq import Groq
 
 from app.ai.utils import call_with_retry
 
+load_dotenv()
 
 class ProductResult(NamedTuple):
     items: List[Dict]
@@ -33,66 +34,71 @@ Rules:
 
 
 def fetch_products(query: str, limit: int = 3) -> ProductResult:
-    """
-    Asks Gemini WITHOUT search grounding for up to 3 existing commercial products/tools.
-    Ignores any URLs returned by the model; builds Google Search links in code.
-    Labels results 'AI-suggested, please verify'.
-    Never raises exceptions to the caller.
-    """
+    """Suggest existing products using Groq. Links are built in code."""
     if not query or not query.strip():
         return ProductResult([], "Query is empty.")
 
-    api_key = os.getenv("GEMINI_API_KEY")
+    api_key = getenv("GROQ_API_KEY")
     if not api_key:
-        return ProductResult([], "GEMINI_API_KEY is not set in environment.")
+        return ProductResult([], "GROQ_API_KEY is not set in environment.")
 
-    model_name = os.getenv("GEMINI_MODEL", "gemini-3.7-flash")
+    model_name = getenv("GROQ_MODEL", "openai/gpt-oss-120b")
     prompt = PROMPT_TEMPLATE.format(query=query.strip())
 
     try:
-        client = genai.Client(api_key=api_key)
+        client = Groq(api_key=api_key)
 
         response = call_with_retry(
-            lambda: client.models.generate_content(
+            lambda: client.chat.completions.create(
                 model=model_name,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    temperature=0.2,
-                    response_mime_type="application/json",
-                ),
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "Return only valid JSON. Do not use Markdown fences. "
+                            "Return a JSON array of product objects."
+                        ),
+                    },
+                    {"role": "user", "content": prompt},
+                ],
+                temperature=0.2,
+                response_format={"type": "json_object"},
             )
         )
 
-        raw_text = (getattr(response, "text", "") or "").strip()
-        if raw_text.startswith("```"):
-            raw_text = raw_text.split("\n", 1)[-1]
-            if raw_text.endswith("```"):
-                raw_text = raw_text[:-3]
-            raw_text = raw_text.strip()
-
+        raw_text = (response.choices[0].message.content or "").strip()
         parsed = json.loads(raw_text)
-        if isinstance(parsed, dict) and "products" in parsed:
-            parsed = parsed["products"]
+
+        # Accept either a JSON array or an object containing a products array.
+        if isinstance(parsed, dict):
+            parsed = parsed.get("products", [])
+
         if not isinstance(parsed, list):
-            return ProductResult([], f"Malformed response: expected JSON list, got {type(parsed).__name__}")
+            return ProductResult(
+                [],
+                f"Malformed response: expected JSON list, got {type(parsed).__name__}",
+            )
 
         products = []
         for item in parsed[:limit]:
             if not isinstance(item, dict):
                 continue
+
             name = str(item.get("name") or "").strip()
             if not name:
                 continue
+
             summary = str(item.get("summary") or "").strip()
-            # Construct link in code - ignore any model-generated URLs
             link = f"https://www.google.com/search?q={quote_plus(name)}"
 
-            products.append({
-                "name": name,
-                "summary": summary,
-                "link": link,
-                "source": "AI-suggested, please verify",
-            })
+            products.append(
+                {
+                    "name": name,
+                    "summary": summary,
+                    "link": link,
+                    "source": "AI-suggested, please verify",
+                }
+            )
 
         note = "" if products else "No products suggested by model."
         return ProductResult(products, note)

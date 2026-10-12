@@ -1,4 +1,5 @@
 from unittest.mock import MagicMock, patch
+import json
 import pytest
 
 # Mock Firebase before importing the application or router
@@ -144,7 +145,7 @@ def test_structure_problem_ok_status():
 
     with patch("app.ai.structure_problem._client") as mock_client:
         mock_instance = MagicMock()
-        mock_instance.models.generate_content.return_value = _mock_gemini_response(sample_data)
+        mock_instance.chat.completions.create.return_value.choices[0].message.content = json.dumps(sample_data)
         mock_client.return_value = mock_instance
 
         res = structure_problem("meri kirane ki dukan hai...")
@@ -180,7 +181,7 @@ def test_structure_problem_unsafe_status():
 
     with patch("app.ai.structure_problem._client") as mock_client:
         mock_instance = MagicMock()
-        mock_instance.models.generate_content.return_value = _mock_gemini_response(sample_data)
+        mock_instance.chat.completions.create.return_value.choices[0].message.content = json.dumps(sample_data)
         mock_client.return_value = mock_instance
 
         res = structure_problem("bank account hack karna hai...")
@@ -215,7 +216,7 @@ def test_structure_problem_not_a_problem_status():
 
     with patch("app.ai.structure_problem._client") as mock_client:
         mock_instance = MagicMock()
-        mock_instance.models.generate_content.return_value = _mock_gemini_response(sample_data)
+        mock_instance.chat.completions.create.return_value.choices[0].message.content = json.dumps(sample_data)
         mock_client.return_value = mock_instance
 
         res = structure_problem("hello how are you today?")

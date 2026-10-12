@@ -2,7 +2,6 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List
 
-from google.genai import types
 from pydantic import BaseModel, Field
 
 from app.ai.structure_problem import MODEL, _client
@@ -115,10 +114,7 @@ def _normalize_and_build_comparison(
 
 
 def compare_and_rate(idea: IdeaCard, matches: List[Dict[str, Any]]) -> Comparison:
-    """
-    matches: list of {type, title, link, text} from the search step.
-    Stabilized for API quota, timeouts, and malformed outputs.
-    """
+    """Compare and rate search results with safe normalization."""
     if not matches:
         return Comparison(
             matches=[],
@@ -133,7 +129,7 @@ def compare_and_rate(idea: IdeaCard, matches: List[Dict[str, Any]]) -> Compariso
         [
             {
                 "index": i,
-                "type": m.get("type", "unknown"),
+"type": m.get("type", "unknown"),
                 "title": m.get("title", "Untitled"),
                 "text": (m.get("text") or "")[:MAX_TEXT_CHARS],
             }
@@ -153,22 +149,23 @@ def compare_and_rate(idea: IdeaCard, matches: List[Dict[str, Any]]) -> Compariso
     for _ in range(2):  # parse/validation retries
         try:
             response = call_with_retry(
-                lambda: client.models.generate_content(
+                lambda: client.chat.completions.create(
                     model=MODEL,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        temperature=0.1,
-                        response_mime_type="application/json",
-                    ),
+                    messages=[
+                        {
+                            "role": "system",
+                            "content": (
+                                "Return only valid JSON. "
+                                "Do not use Markdown code fences."
+                            ),
+                        },
+                        {"role": "user", "content": prompt},
+                    ],
+                    temperature=0.1,
+                    response_format={"type": "json_object"},
                 )
             )
-            raw_text = response.text.strip()
-            if raw_text.startswith("```"):
-                raw_text = raw_text.split("\n", 1)[-1]
-                if raw_text.endswith("```"):
-                    raw_text = raw_text[:-3]
-                raw_text = raw_text.strip()
-
+            raw_text = (response.choices[0].message.content or "").strip()
             raw = _RawComparison.model_validate(json.loads(raw_text))
             return _normalize_and_build_comparison(raw, idea, matches)
         except (json.JSONDecodeError, ValueError, TypeError, KeyError) as e:

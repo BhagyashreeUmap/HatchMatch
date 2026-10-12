@@ -1,11 +1,11 @@
+
 import json
 import os
 from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
-from google import genai
-from google.genai import types
+from groq import Groq
 from pydantic import BaseModel, ValidationError
 
 from app.ai.utils import call_with_retry, normalize_lang
@@ -14,22 +14,25 @@ from app.models.problem import ProblemCard
 load_dotenv()
 
 PROMPT_PATH = Path(__file__).parent / "prompts" / "structure_problem_v1.txt"
-MODEL = os.getenv("GEMINI_MODEL", "gemini-3.7-flash")
+MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 
 
 class StructuredProblem(BaseModel):
-    status: str = "ok"  # "ok", "not_a_problem", "unsafe"
+    status: str = "ok"
     language: str
     safe: bool
     card: ProblemCard
     card_en: ProblemCard
 
 
-def _client() -> genai.Client:
-    api_key = os.getenv("GEMINI_API_KEY")
+def _client() -> Groq:
+    api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
-        raise ValueError("GEMINI_API_KEY environment variable is not set. Please set it in your .env file.")
-    return genai.Client(api_key=api_key)
+        raise ValueError(
+            "GROQ_API_KEY environment variable is not set. "
+            "Please set it in your .env file."
+        )
+    return Groq(api_key=api_key)
 
 
 def _sanitize_card_data(card_raw: Any, default_title: str = "N/A") -> dict[str, str]:
@@ -45,33 +48,35 @@ def _sanitize_card_data(card_raw: Any, default_title: str = "N/A") -> dict[str, 
 
 
 def structure_problem(raw_text: str) -> StructuredProblem:
-    prompt = PROMPT_PATH.read_text(encoding="utf-8").replace("{raw_text}", raw_text)
+    prompt = PROMPT_PATH.read_text(encoding="utf-8").replace(
+        "{raw_text}", raw_text
+    )
     client = _client()
     last_error = None
 
-    for _ in range(2):  # first try + one retry on JSON/validation errors
+    for _ in range(2):
         try:
             response = call_with_retry(
-                lambda: client.models.generate_content(
+                lambda: client.chat.completions.create(
                     model=MODEL,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        temperature=0.2,
-                        response_mime_type="application/json",
-                    ),
+                    messages=[
+                        {
+                            "role": "system",
+                            "content": (
+                                "Return only valid JSON matching the requested "
+                                "schema. Do not use Markdown code fences."
+                            ),
+                        },
+                        {"role": "user", "content": prompt},
+                    ],
+                    temperature=0.2,
+                    response_format={"type": "json_object"},
                 )
             )
 
-            raw_text_resp = response.text.strip()
-            if raw_text_resp.startswith("```"):
-                raw_text_resp = raw_text_resp.split("\n", 1)[-1]
-                if raw_text_resp.endswith("```"):
-                    raw_text_resp = raw_text_resp[:-3]
-                raw_text_resp = raw_text_resp.strip()
-
+            raw_text_resp = response.choices[0].message.content or ""
             parsed = json.loads(raw_text_resp)
 
-            # 1. Status normalization
             raw_status = str(parsed.get("status", "")).strip().lower()
             if raw_status in {"ok", "not_a_problem", "unsafe"}:
                 status = raw_status
@@ -80,21 +85,21 @@ def structure_problem(raw_text: str) -> StructuredProblem:
             else:
                 status = "ok"
 
-            # 2. Language normalization
             language = normalize_lang(parsed.get("language"))
+            safe = status == "ok"
 
-            # 3. Safe flag consistency
-            safe = (status == "ok")
-
-            # 4. ProblemCard extraction and validation
             if status in {"unsafe", "not_a_problem"}:
-                card_data = _sanitize_card_data(parsed.get("card"))
-                card_en_data = _sanitize_card_data(parsed.get("card_en"))
-                card = ProblemCard.model_validate(card_data)
-                card_en = ProblemCard.model_validate(card_en_data)
+                card = ProblemCard.model_validate(
+                    _sanitize_card_data(parsed.get("card"))
+                )
+                card_en = ProblemCard.model_validate(
+                    _sanitize_card_data(parsed.get("card_en"))
+                )
             else:
                 card = ProblemCard.model_validate(parsed.get("card", {}))
-                card_en = ProblemCard.model_validate(parsed.get("card_en", parsed.get("card", {})))
+                card_en = ProblemCard.model_validate(
+                    parsed.get("card_en", parsed.get("card", {}))
+                )
 
             return StructuredProblem(
                 status=status,

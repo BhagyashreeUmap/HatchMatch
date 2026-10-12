@@ -1,4 +1,5 @@
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
@@ -51,9 +52,7 @@ def test_create_problem_saves_to_database(mock_collection, mock_structure, mock_
     response = client.post(
         "/api/v1/problems",
         json={
-            "raw_text": (
-                "Streetlights in my area stop working frequently"
-            ),
+            "raw_text": "Streetlights in my area stop working frequently",
             "language": "English",
         },
     )
@@ -65,10 +64,11 @@ def test_create_problem_saves_to_database(mock_collection, mock_structure, mock_
     assert data["shared"] is False
     assert data["created_at"]
     assert "T" in data["created_at"]
-    assert data["card"]["pain"] == (
+    assert data["card"]["pain"] == mock_card.pain
+
+    mock_structure.assert_called_once_with(
         "Streetlights in my area stop working frequently"
     )
-
     mock_collection.document.assert_called_once_with(data["id"])
     mock_document.set.assert_called_once()
 
@@ -148,8 +148,6 @@ def test_get_missing_report_returns_404(mock_collection):
     assert response.status_code == 404
 
 
-
-    
 @patch("app.api.routes.reports.reports_collection")
 def test_get_existing_report(mock_collection):
     mock_document = MagicMock()
@@ -189,15 +187,18 @@ def test_get_existing_report(mock_collection):
     assert data["uniqueness_score"] == 75
     assert data["idea_card"]["title"] == "Student Idea Evaluator"
 
+
 @patch("app.api.routes.reports.reports_collection")
 def test_get_report_database_error(mock_collection):
-    mock_collection.document.side_effect = Exception("Database unavailable")
+    mock_collection.document.side_effect = Exception(
+        "Database unavailable"
+    )
 
     response = client.get("/api/v1/reports/report-123")
 
     assert response.status_code == 500
 
-    
+
 @patch("app.api.routes.reports.reports_collection")
 def test_save_report_to_database(mock_collection):
     mock_document = MagicMock()
@@ -237,7 +238,7 @@ def test_save_report_to_database(mock_collection):
         "report-save-123"
     )
     mock_document.set.assert_called_once_with(report_data)
-    
+
 @patch("app.api.routes.problems.find_solutions", return_value={"solutions": [], "note": ""})
 @patch("app.api.routes.problems.structure_problem")
 @patch("app.api.routes.problems.problems_collection")

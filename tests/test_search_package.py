@@ -152,13 +152,12 @@ def test_patents_bytes_billed_guard_configured():
     mock_config_cls.assert_called_once_with(maximum_bytes_billed=1024 * 1024)
 
 
+
 # =====================================================================
-# 3. Tests for search/products.py (Gemini Ungrounded + Code URL synthesis)
+# 3. Tests for search/products.py (Groq + Code URL synthesis)
 # =====================================================================
 
 def test_products_success_and_url_hallucination_prevention():
-    # The model provides an invented URL ("https://hallucinated-domain.com/product")
-    # which MUST be ignored. The link MUST be built in code via https://www.google.com/search?q=...
     model_output = [
         {
             "name": "Schneider Wiser Energy",
@@ -172,14 +171,17 @@ def test_products_success_and_url_hallucination_prevention():
     ]
 
     mock_resp = MagicMock()
-    mock_resp.text = json.dumps(model_output)
+    mock_resp.choices[0].message.content = json.dumps(model_output)
 
     with patch("os.getenv") as mock_env, \
-         patch("google.genai.Client") as mock_client_cls:
-        mock_env.side_effect = lambda k, default=None: "mock_gemini_key" if k == "GEMINI_API_KEY" else default
+         patch("search.products.Groq") as mock_groq_cls:
+        mock_env.side_effect = lambda k, default=None: (
+            "mock_groq_key" if k == "GROQ_API_KEY" else default
+        )
+
         mock_client = MagicMock()
-        mock_client.models.generate_content.return_value = mock_resp
-        mock_client_cls.return_value = mock_client
+        mock_client.chat.completions.create.return_value = mock_resp
+        mock_groq_cls.return_value = mock_client
 
         res = fetch_products("track home electricity consumption")
 
@@ -188,34 +190,50 @@ def test_products_success_and_url_hallucination_prevention():
 
     first = res.items[0]
     assert first["name"] == "Schneider Wiser Energy"
-    assert first["summary"] == "Smart home monitoring app for electrical load and energy efficiency."
-    # Assert code-generated Google Search URL, NOT the model's invented URL
-    assert first["link"] == "https://www.google.com/search?q=Schneider+Wiser+Energy"
+    assert first["summary"] == (
+        "Smart home monitoring app for electrical load and energy efficiency."
+    )
+    assert first["link"] == (
+        "https://www.google.com/search?q=Schneider+Wiser+Energy"
+    )
     assert "fake-url" not in first["link"]
     assert first["source"] == "AI-suggested, please verify"
 
     second = res.items[1]
     assert second["name"] == "Oakter Smart Plug"
-    assert second["link"] == "https://www.google.com/search?q=Oakter+Smart+Plug"
+    assert second["link"] == (
+        "https://www.google.com/search?q=Oakter+Smart+Plug"
+    )
     assert second["source"] == "AI-suggested, please verify"
     assert res.note == ""
 
 
+
 def test_products_missing_gemini_api_key():
-    with patch("os.getenv", return_value=None):
+    with patch("os.getenv", return_value=None), \
+         patch.dict("os.environ", {}, clear=True), \
+         patch("search.products.Groq") as mock_groq_cls:
         res = fetch_products("query")
 
     assert res.items == []
-    assert "GEMINI_API_KEY is not set" in res.note
+    assert "GROQ_API_KEY is not set" in res.note
+    mock_groq_cls.assert_not_called()
+
+
 
 
 def test_products_api_failure():
     with patch("os.getenv") as mock_env, \
-         patch("google.genai.Client") as mock_client_cls:
-        mock_env.side_effect = lambda k, default=None: "mock_key" if k == "GEMINI_API_KEY" else default
+         patch("search.products.Groq") as mock_groq_cls:
+        mock_env.side_effect = lambda k, default=None: (
+            "mock_groq_key" if k == "GROQ_API_KEY" else default
+        )
+
         mock_client = MagicMock()
-        mock_client.models.generate_content.side_effect = RuntimeError("Quota exhausted")
-        mock_client_cls.return_value = mock_client
+        mock_client.chat.completions.create.side_effect = RuntimeError(
+            "Quota exhausted"
+        )
+        mock_groq_cls.return_value = mock_client
 
         res = fetch_products("query")
 
@@ -225,14 +243,19 @@ def test_products_api_failure():
 
 def test_products_malformed_json():
     mock_resp = MagicMock()
-    mock_resp.text = "This is not valid json response"
+    mock_resp.choices[0].message.content = (
+        "This is not valid json response"
+    )
 
     with patch("os.getenv") as mock_env, \
-         patch("google.genai.Client") as mock_client_cls:
-        mock_env.side_effect = lambda k, default=None: "mock_key" if k == "GEMINI_API_KEY" else default
+         patch("search.products.Groq") as mock_groq_cls:
+        mock_env.side_effect = lambda k, default=None: (
+            "mock_groq_key" if k == "GROQ_API_KEY" else default
+        )
+
         mock_client = MagicMock()
-        mock_client.models.generate_content.return_value = mock_resp
-        mock_client_cls.return_value = mock_client
+        mock_client.chat.completions.create.return_value = mock_resp
+        mock_groq_cls.return_value = mock_client
 
         res = fetch_products("query")
 
