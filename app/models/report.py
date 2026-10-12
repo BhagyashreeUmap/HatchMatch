@@ -1,4 +1,3 @@
-
 from pydantic import BaseModel, Field
 
 
@@ -39,3 +38,5 @@ class IdeaReport(BaseModel):
     uniqueness_score: int = Field(ge=0, le=100)
     score_breakdown: ScoreBreakdown
     created_at: str
+    partial: bool = False
+    errors: list[str] = Field(default_factory=list)

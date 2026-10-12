@@ -3,8 +3,10 @@ from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
 
+from app.ai.find_solutions import find_solutions
 from app.ai.structure_problem import structure_problem
 from app.models.problem import (
+    ExistingSolution,
     ProblemCard,
     ProblemRequest,
     ProblemResponse,
@@ -34,6 +36,28 @@ def create_problem(request: ProblemRequest):
             detail="Please describe a real problem you face.",
         )
 
+    # 2. Discover existing solutions for the structured problem
+    existing_solutions = []
+    errors = []
+    partial = False
+
+    try:
+        solutions_data = find_solutions(structured.card)
+        for item in solutions_data.get("solutions", []):
+            existing_solutions.append(
+                ExistingSolution(
+                    name=item["name"],
+                    summary=item["summary"],
+                    link=item["link"],
+                )
+            )
+        if solutions_data.get("note") and not existing_solutions:
+            # Informative search provider note
+            errors.append(solutions_data["note"])
+    except Exception as exc:
+        partial = True
+        errors.append("Solution lookup temporarily unavailable.")
+
     problem_id = str(uuid4())
     created_at = datetime.now(timezone.utc).isoformat()
 
@@ -41,9 +65,11 @@ def create_problem(request: ProblemRequest):
         id=problem_id,
         card=structured.card,
         card_en=structured.card_en,
-        existing_solutions=[],
+        existing_solutions=existing_solutions,
         shared=False,
         created_at=created_at,
+        partial=partial,
+        errors=errors,
     )
 
     try:

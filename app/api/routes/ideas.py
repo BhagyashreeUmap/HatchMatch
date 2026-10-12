@@ -1,21 +1,21 @@
-
 from datetime import datetime, timezone
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
 
+from app.ai.compare_and_rate import compare_and_rate
+from app.ai.understand_idea import understand_idea
 from app.api.routes.reports import reports_collection
 from app.models.report import (
-    IdeaCheckRequest,
     IdeaCard as ReportIdeaCard,
+    IdeaCheckRequest,
+    IdeaReport,
     Match,
     ScoreBreakdown,
-    IdeaReport,
 )
-from app.ai.understand_idea import understand_idea
-from app.services.search_service import search_existing_solutions
-from app.ai.compare_and_rate import compare_and_rate
+from app.services.cache_service import compute_input_hash, find_cached_report_by_hash
 from app.services.scoring_service import calculate_uniqueness_score
+from app.services.search_service import search_existing_solutions
 
 router = APIRouter(
     prefix="/api/v1/ideas",
@@ -25,6 +25,18 @@ router = APIRouter(
 
 @router.post("/check", response_model=IdeaReport)
 def check_idea(request: IdeaCheckRequest):
+    # 0. Check cache first (exact SHA-256 hit on normalized text)
+    input_hash = compute_input_hash(request.idea_text)
+    cached = find_cached_report_by_hash(reports_collection, input_hash)
+    if cached:
+        try:
+            return IdeaReport.model_validate(cached)
+        except Exception:
+            pass
+
+    errors = []
+    partial = False
+
     try:
         # 1. Understand and structure the submitted idea.
         idea = understand_idea(request.idea_text)
@@ -98,12 +110,17 @@ def check_idea(request: IdeaCheckRequest):
             uniqueness_score=score_result["uniqueness_score"],
             score_breakdown=breakdown,
             created_at=datetime.now(timezone.utc).isoformat(),
+            partial=partial,
+            errors=errors,
         )
 
-        # 6. Save the report to Firestore.
-        reports_collection.document(report.id).set(
-            report.model_dump(mode="json")
-        )
+        # 6. Save the report to Firestore (with input_hash for future cache hits)
+        try:
+            report_data = report.model_dump(mode="json")
+            report_data["input_hash"] = input_hash
+            reports_collection.document(report.id).set(report_data)
+        except Exception:
+            pass
 
         return report
 

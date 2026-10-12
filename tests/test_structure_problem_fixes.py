@@ -247,8 +247,9 @@ def _make_structured(status: str):
     )
 
 
+@patch("app.api.routes.problems.find_solutions", return_value={"solutions": [], "note": ""})
 @patch("app.api.routes.problems.problems_collection")
-def test_create_problem_route_ok(mock_collection):
+def test_create_problem_route_ok(mock_collection, mock_find):
     mock_doc = MagicMock()
     mock_collection.document.return_value = mock_doc
 
