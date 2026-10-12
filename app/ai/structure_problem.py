@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import time
 
 from dotenv import load_dotenv
 from google import genai
@@ -36,7 +37,7 @@ def structure_problem(raw_text: str) -> StructuredProblem:
     prompt = PROMPT_PATH.read_text(encoding="utf-8").replace("{raw_text}", raw_text)
     client = _client()
     last_error = None
-    for _ in range(2):  # first try + one retry
+    for attempt in range(3):  # first try + one retry
         try:
             response = client.models.generate_content(
                 model=MODEL,
